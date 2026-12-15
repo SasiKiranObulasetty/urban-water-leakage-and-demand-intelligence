@@ -1,0 +1,293 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Urban Water Leakage & Demand Intelligence</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-icon" aria-hidden="true">
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2">
+          <path d="M12 2.69l5.66 5.66a8 8 0 1 1-11.31 0z"/>
+        </svg>
+      </div>
+      <div>
+        <h1>Urban Water Leakage &amp; Demand Intelligence</h1>
+        <p class="subtitle">Municipal DMA Telemetry · IsolationForest + Z-Score Leak Detection · Next-Day Demand Forecasting</p>
+      </div>
+    </div>
+    <div class="topbar-actions">
+      <span id="health-pill" class="health-pill">Connecting...</span>
+      <button id="btn-ingest-open" class="btn btn-secondary" type="button">+ Ingest Telemetry</button>
+      <button id="btn-run-forecast" class="btn btn-secondary" type="button">Refresh Forecasts</button>
+      <button id="btn-run-scan" class="btn btn-primary" type="button">Run Anomaly Scan</button>
+    </div>
+  </header>
+
+  <main class="container">
+    <div id="toast-banner" class="toast hidden" role="status" aria-live="polite"></div>
+
+    <!-- KPI Summary Strip -->
+    <section class="kpi-grid" aria-label="Network KPIs">
+      <article class="kpi-card">
+        <span class="kpi-label">At-Risk / Total Zones</span>
+        <strong id="kpi-at-risk" class="kpi-value">--</strong>
+        <span id="kpi-critical-sub" class="kpi-sub">Loading...</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Est. Daily Water Loss</span>
+        <strong id="kpi-loss" class="kpi-value">-- m³/d</strong>
+        <span class="kpi-sub">Excess diurnal flow across active anomalies</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Active Work Orders</span>
+        <strong id="kpi-orders" class="kpi-value">--</strong>
+        <span id="kpi-orders-sub" class="kpi-sub">Open &amp; dispatched crews</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Next-Day Network Demand</span>
+        <strong id="kpi-demand" class="kpi-value">-- m³</strong>
+        <span class="kpi-sub">Aggregated across all DMAs</span>
+      </article>
+      <article class="kpi-card">
+        <span class="kpi-label">Avg Network Pressure</span>
+        <strong id="kpi-pressure" class="kpi-value">-- bar</strong>
+        <span class="kpi-sub">Latest hourly telemetry mean</span>
+      </article>
+    </section>
+
+    <!-- Zone Risk Status Table -->
+    <section class="panel" aria-label="Zone Risk Status">
+      <div class="panel-header">
+        <div>
+          <h2>Zone Risk Status</h2>
+          <p class="panel-desc">Click any District Metered Area (DMA) row to inspect telemetry and demand forecasts.</p>
+        </div>
+        <div class="panel-controls">
+          <select id="zone-risk-filter" class="select-input" aria-label="Filter zones by risk">
+            <option value="all">All Risk Levels</option>
+            <option value="critical">Critical Only</option>
+            <option value="high">High &amp; Above</option>
+            <option value="at_risk">All At-Risk</option>
+            <option value="normal">Normal Only</option>
+          </select>
+        </div>
+      </div>
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Zone</th>
+              <th>Type</th>
+              <th>Current Flow</th>
+              <th>Pressure (Drop)</th>
+              <th>Night/Day Ratio</th>
+              <th>Est. Loss</th>
+              <th>Risk Score</th>
+              <th>Status</th>
+              <th>Action</th>
+            </tr>
+          </thead>
+          <tbody id="zones-tbody">
+            <tr><td colspan="9" class="empty-cell">Loading zone telemetry...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <!-- Lower Two-Column Workspace -->
+    <div class="workspace-grid">
+      <!-- Anomaly & Work-Order Manager -->
+      <section class="panel" aria-label="Anomaly and Inspection Work-Order Manager">
+        <div class="panel-header">
+          <div>
+            <h2>Anomaly &amp; Work-Order Manager</h2>
+            <p class="panel-desc">Manage detected leak alerts and dispatch field repair crews (open → dispatched → repaired).</p>
+          </div>
+          <button id="btn-new-wo-toggle" class="btn btn-secondary btn-sm" type="button">+ New Work Order</button>
+        </div>
+
+        <!-- Inline New Work Order Form -->
+        <form id="new-wo-form" class="inline-form hidden">
+          <div class="form-row">
+            <label>
+              Zone
+              <select id="wo-zone-select" required></select>
+            </label>
+            <label>
+              Priority
+              <select id="wo-priority-select">
+                <option value="critical">Critical</option>
+                <option value="high" selected>High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </select>
+            </label>
+            <label>
+              Assigned Crew
+              <input id="wo-crew-input" type="text" value="Rapid-Response-01" required minlength="2" />
+            </label>
+          </div>
+          <div class="form-row">
+            <label class="grow">
+              Work Order Title
+              <input id="wo-title-input" type="text" placeholder="e.g., Acoustic leak survey at main trunk" required minlength="3" />
+            </label>
+          </div>
+          <div class="form-row">
+            <label class="grow">
+              Inspection Notes
+              <input id="wo-desc-input" type="text" placeholder="Suspected night-flow elevation / pressure transient" />
+            </label>
+          </div>
+          <input id="wo-anomaly-id-input" type="hidden" value="" />
+          <div class="form-actions">
+            <button type="button" id="btn-wo-cancel" class="btn btn-ghost btn-sm">Cancel</button>
+            <button type="submit" class="btn btn-primary btn-sm">Create Work Order</button>
+          </div>
+        </form>
+
+        <div class="tabs-bar">
+          <button class="tab-btn active" data-tab="work-orders" type="button">Work Orders (<span id="wo-count-badge">0</span>)</button>
+          <button class="tab-btn" data-tab="anomalies" type="button">Detected Anomalies (<span id="anom-count-badge">0</span>)</button>
+          <div class="tab-spacer"></div>
+          <select id="wo-status-filter" class="select-input select-sm" aria-label="Filter work orders by status">
+            <option value="all">All Statuses</option>
+            <option value="open">Open</option>
+            <option value="dispatched">Dispatched</option>
+            <option value="repaired">Repaired</option>
+          </select>
+        </div>
+
+        <div id="tab-work-orders" class="tab-content active">
+          <div id="work-orders-list" class="cards-stack"></div>
+        </div>
+        <div id="tab-anomalies" class="tab-content">
+          <div id="anomalies-list" class="cards-stack"></div>
+        </div>
+      </section>
+
+      <!-- Demand Forecast & Telemetry Inspector -->
+      <section class="panel" aria-label="Demand Forecast Inspector">
+        <div class="panel-header">
+          <div>
+            <h2>Demand Forecast Inspector</h2>
+            <p class="panel-desc">Ridge vs. RandomForest next-day zone demand prediction &amp; hourly hydraulic trace.</p>
+          </div>
+          <div class="panel-controls">
+            <select id="forecast-zone-select" class="select-input select-sm" aria-label="Select forecast zone"></select>
+            <select id="forecast-model-select" class="select-input select-sm" aria-label="Select forecast model">
+              <option value="auto">Auto (Best Val MAE)</option>
+              <option value="ridge">Ridge Regression</option>
+              <option value="random_forest">Random Forest</option>
+            </select>
+          </div>
+        </div>
+
+        <div id="forecast-summary-grid" class="forecast-metrics-grid">
+          <div class="metric-tile">
+            <span class="metric-label">Next-Day Prediction</span>
+            <strong id="fc-predicted" class="metric-val">-- m³</strong>
+            <span id="fc-date" class="metric-sub">--</span>
+          </div>
+          <div class="metric-tile">
+            <span class="metric-label">95% Confidence Band</span>
+            <strong id="fc-interval" class="metric-val">--</strong>
+            <span id="fc-model-used" class="metric-sub">Model: --</span>
+          </div>
+          <div class="metric-tile">
+            <span class="metric-label">Validation Error</span>
+            <strong id="fc-mae" class="metric-val">-- m³</strong>
+            <span id="fc-mape" class="metric-sub">MAPE: --%</span>
+          </div>
+          <div class="metric-tile">
+            <span class="metric-label">Model Benchmark</span>
+            <strong id="fc-ridge-mae" class="metric-val">Ridge: --</strong>
+            <span id="fc-rf-mae" class="metric-sub">RF: --</span>
+          </div>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-title-row">
+            <h3>14-Day Daily Demand: Actual vs. Predicted + Next-Day Forecast</h3>
+            <div class="legend">
+              <span class="leg-item"><i class="dot dot-actual"></i> Actual</span>
+              <span class="leg-item"><i class="dot dot-pred"></i> Predicted</span>
+            </div>
+          </div>
+          <canvas id="forecast-chart" width="620" height="210"></canvas>
+        </div>
+
+        <div class="chart-card">
+          <div class="chart-title-row">
+            <h3>Recent 48h Hourly Flow (m³/h) vs. Diurnal Baseline</h3>
+            <div class="legend">
+              <span class="leg-item"><i class="dot dot-flow"></i> Observed Flow</span>
+              <span class="leg-item"><i class="dot dot-base"></i> Diurnal Baseline</span>
+            </div>
+          </div>
+          <canvas id="telemetry-chart" width="620" height="190"></canvas>
+        </div>
+      </section>
+    </div>
+  </main>
+
+  <!-- Telemetry Ingestion Modal -->
+  <div id="ingest-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="ingest-modal-title">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="ingest-modal-title">Ingest Telemetry / Simulate Burst</h3>
+        <button id="btn-ingest-close" class="btn btn-ghost btn-sm" type="button">✕</button>
+      </div>
+      <div class="modal-body">
+        <p class="panel-desc">Submit an hourly sensor observation (or simulate a sudden flow spike + pressure drop) to test live ETL cleaning and anomaly detection.</p>
+        <form id="ingest-json-form" class="stack-form">
+          <div class="form-row">
+            <label>
+              Zone
+              <select id="ing-zone-id"></select>
+            </label>
+            <label>
+              Timestamp (ISO)
+              <input id="ing-timestamp" type="text" required />
+            </label>
+          </div>
+          <div class="form-row">
+            <label>
+              Flow (m³/h)
+              <input id="ing-flow" type="number" step="0.1" value="285.0" required />
+            </label>
+            <label>
+              Pressure (bar)
+              <input id="ing-pressure" type="number" step="0.05" value="2.75" required />
+            </label>
+            <label>
+              Temp (°C)
+              <input id="ing-temp" type="number" step="0.1" value="18.0" required />
+            </label>
+          </div>
+          <div class="form-actions">
+            <button type="button" id="btn-preset-burst" class="btn btn-secondary btn-sm">Preset: Pipe Burst</button>
+            <button type="submit" class="btn btn-primary btn-sm">Ingest &amp; Scan</button>
+          </div>
+        </form>
+        <hr class="divider" />
+        <form id="ingest-csv-form" class="stack-form">
+          <label>
+            Or Upload Telemetry CSV (`zone_id, timestamp, flow_m3h, pressure_bar`)
+            <input id="ing-csv-file" type="file" accept=".csv" required />
+          </label>
+          <div class="form-actions">
+            <button type="submit" class="btn btn-secondary btn-sm">Upload CSV &amp; Scan</button>
+          </div>
+        </form>
+      </div>
+    </div>
+  </div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

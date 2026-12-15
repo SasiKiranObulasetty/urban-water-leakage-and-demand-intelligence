@@ -1,0 +1,13 @@
+services:
+  water-intelligence:
+    build:
+      context: ..
+      dockerfile: deploy/Dockerfile
+    container_name: urban-water-intelligence
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=sqlite:////app/data/water_intelligence.db
+    volumes:
+      - ../data:/app/data
+    restart: unless-stopped
